@@ -341,3 +341,298 @@ If you want, next I can explain:
 
 Just tell me 👍
 
+<br>
+
+
+你这个报错 **100% 是 PowerShell 语法问题**，不是 Docker、不是 Node、也不是你的 `server.js`。
+而且你最后一行 **`Server running at http://127.0.0.1:3000/`** 反而暴露了真相：**你的服务器其实已经跑起来过一次了** 😄
+
+我们一步一步来，把这个彻底理清。
+
+---
+
+## ❌ 问题的根本原因（非常关键）
+
+你把 **CMD 写法** 用在了 **PowerShell `.ps1` 脚本** 里。
+
+### 你现在用的是：
+
+```powershell
+docker run -it --rm ^
+  -v "%cd%":/app ^
+  -w /app ^
+  node:24-alpine ^
+  node server.js
+```
+
+### 但在 **PowerShell 中**：
+
+| 符号     | 作用                      |
+| ------ | ----------------------- |
+| `^`    | ❌ **不是**换行符（这是 CMD 的）   |
+| `%cd%` | ❌ CMD 变量，PowerShell 不认识 |
+| 换行     | PowerShell 会当成 **新命令**  |
+
+于是 PowerShell 试图单独执行：
+
+```powershell
+-v "%cd%":/app
+-w /app
+node:24-alpine
+```
+
+➡️ 所以才有你看到的：
+
+> 无法将“-v”项识别为 cmdlet
+> 无法将“-w”项识别为 cmdlet
+
+---
+
+## ✅ PowerShell 的**正确写法**（你要用这个）
+
+### ✅ 写法一：**一行（最稳）**
+
+```powershell
+docker run -it --rm -v ${PWD}:/app -w /app node:24-alpine node server.js
+```
+
+👉 **强烈推荐**，不会踩坑。
+
+---
+
+### ✅ 写法二：PowerShell 多行（用反引号 `` ` ``）
+
+```powershell
+docker run -it --rm `
+  -v ${PWD}:/app `
+  -w /app `
+  node:24-alpine `
+  node server.js
+```
+
+⚠️ 注意：
+
+* 是 **反引号** `` ` ``（键盘左上角）
+* 不是单引号 `'`
+* 不是 `^`
+
+---
+
+## 🧠 变量区别（一定要记住）
+
+| 场景               | 当前目录     |
+| ---------------- | -------- |
+| CMD              | `%cd%`   |
+| PowerShell       | `${PWD}` |
+| Git Bash / Linux | `$PWD`   |
+
+你现在是 **PowerShell + `.ps1`**，所以必须用：
+
+```powershell
+${PWD}
+```
+
+---
+
+## 🤯 那为什么最后还能看到：
+
+```
+Server running at http://127.0.0.1:3000/
+```
+
+说明 **至少有一次你是这样跑的**（或者类似）：
+
+```powershell
+node server.js
+```
+
+也就是说：
+
+> 你 **本机已经有 Node**
+> 或 VS Code / 终端 **曾经成功运行过**
+
+Docker 报错 ≠ 服务器没跑起来
+只是 **那次 docker 命令写炸了**
+
+---
+
+## ✅ 最终给你一个「不会错」版本
+
+### `runDocker.ps1`
+
+```powershell
+docker run -it --rm -p 3000:3000 -v ${PWD}:/app -w /app node:24-alpine node server.js
+```
+
+然后运行：
+
+```powershell
+.\runDocker.ps1
+```
+
+---
+
+## 🧩 再给你一句“终极总结”
+
+> ❌ `^` 和 `%cd%` 是 **CMD 专属**
+> ✅ PowerShell 用 `` ` `` 和 `${PWD}`
+> ❌ Docker 没问题
+> ❌ Node 没问题
+> ✅ 只是 shell 写错了
+
+---
+
+如果你愿意，下一步我可以直接帮你：
+
+* 写一个 **通吃 CMD / PowerShell / Bash 的方案**
+* 判断你现在 **到底是在用 Docker Node 还是本机 Node**
+* 给你一个 **最适合你学习 Node 的运行方式**
+
+你只要说一句：
+👉「我想用哪种方式长期开发」
+
+
+<br>
+
+Good catch — this is exactly the right question to ask 👍
+What tripped you up is that **I used a method that is NOT universal**, and your shell changed the meaning.
+
+Let’s be very explicit.
+
+---
+
+## Short answer (direct)
+
+> **The method I used before was:**
+>
+> 👉 **CMD-style multi-line command continuation**, using
+> `^` and `%cd%`
+
+That method **only works in Windows CMD**, **NOT in PowerShell**.
+
+---
+
+## The exact method I used before
+
+I previously wrote this (simplified):
+
+```cmd
+docker run -it --rm ^
+  -v "%cd%":/app ^
+  -w /app ^
+  node:24-alpine ^
+  node server.js
+```
+
+This relies on **two CMD-only features**:
+
+| Feature | Works in | Meaning           |
+| ------- | -------- | ----------------- |
+| `^`     | CMD      | Line continuation |
+| `%cd%`  | CMD      | Current directory |
+
+So the **method** was:
+
+> **Windows CMD line continuation + environment variable expansion**
+
+---
+
+## Why it broke for you
+
+You ran it in:
+
+* PowerShell
+* inside a `.ps1` script
+
+PowerShell interprets lines very differently:
+
+| Symbol   | PowerShell meaning               |
+| -------- | -------------------------------- |
+| `^`      | literal character (useless here) |
+| `%cd%`   | invalid                          |
+| New line | **new command**                  |
+
+So PowerShell tried to execute:
+
+```powershell
+-v "%cd%":/app
+```
+
+as a command — which obviously failed.
+
+---
+
+## Correct methods by shell (cheat sheet)
+
+### ✅ CMD
+
+```cmd
+docker run -it --rm ^
+  -v "%cd%":/app ^
+  -w /app ^
+  node:24-alpine ^
+  node server.js
+```
+
+---
+
+### ✅ PowerShell
+
+```powershell
+docker run -it --rm `
+  -v ${PWD}:/app `
+  -w /app `
+  node:24-alpine `
+  node server.js
+```
+
+or **simplest**:
+
+```powershell
+docker run -it --rm -v ${PWD}:/app -w /app node:24-alpine node server.js
+```
+
+---
+
+### ✅ Git Bash / Linux / macOS
+
+```bash
+docker run -it --rm \
+  -v "$PWD":/app \
+  -w /app \
+  node:24-alpine \
+  node server.js
+```
+
+---
+
+## Mental model (this is the key takeaway)
+
+> **Docker syntax is universal.
+> Shell syntax is NOT.**
+
+Docker flags (`-v`, `-w`, `--rm`) are the same everywhere, but:
+
+* line breaks
+* variables
+* escaping
+
+are **shell-dependent**.
+
+---
+
+## One-sentence conclusion
+
+> The method I used before was **CMD-specific command continuation**, and it failed because you executed it in **PowerShell**.
+
+---
+
+If you want, I can now:
+
+* give you **one command per shell** and label them clearly
+* help you decide **CMD vs PowerShell vs Git Bash** for Node dev
+* show how to avoid this forever with **docker-compose**
+
+Just tell me 👍
+
+
